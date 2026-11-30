@@ -170,7 +170,8 @@ LAYERS = ["t-shirt", "innerlayer lange mouwen", "thermische bloes", "2 thermisch
           "thermische onderbroek", "regenbroek", "overtrekschoenen"]          # van binnen naar buiten
 
 
-def show_outfit(o):
+def show_outfit(o, rain=False):
+    o = {**o, "romp": [x + " (als windlaag)" if x == "regenjas" and not rain else x for x in o["romp"]]}
     handen = "inner + winterhandschoenen" if len(o["handen"]) == 2 else " + ".join(o["handen"])
     parts = [" + ".join(o["romp"]), handen] + [" + ".join(o[c]) for c in ("hoofd", "benen", "voeten")]
     return " · ".join(x for x in parts if x)
@@ -232,6 +233,7 @@ def aggregate(res):
     rt = [r for r in rs if not r.get("Timp")]
     hourly = [r for r in rt if r.get("Phourly")] or rt     # sneeuw/ijzel: uurwaarden eerst
     a = {"out": sorted(set(res) - set(keep)), "rs": rt,
+         "fog_names": [NAMES.get(m, m) for m in sorted(keep, key=order) if keep[m].get("fogv")],
          "T": mean([r["T"] for r in rt]), "Tlo": min(r["T"] for r in rt), "Thi": max(r["T"] for r in rt),
          "W": mean([r.get("W") for r in rs]), "G": mean([r.get("G") for r in rs]),
          "R": mean([r.get("R") for r in rt])}
@@ -263,7 +265,10 @@ def verdict(a):
     if (a["G"] or 0) >= 65: hit(2, f"stormstoten {a['G']:.0f} km/u")
     if p(a["heavy"]) >= 0.5 and (a["Pwet"] or 0) >= 1.5: hit(2, f"zware regen ~{a['Pwet']:.1f} mm/u")
     if p(a["wet"]) >= 0.4: hit(1, f"regen {fs(a['wet'])}")
-    if p(a["fog"]) >= 0.5 and a["fog"][0] >= 2: hit(1, f"mist {fs(a['fog'])}: nat en slecht zicht")
+    if p(a["fog"]) >= 0.5 and a["fog"][0] >= 2:
+        hit(1, f"mist {fs(a['fog'])}: nat en slecht zicht, lichten aan")
+    elif a["fog"][0] >= 2:
+        why.append(f"mist mogelijk ({', '.join(a.get('fog_names') or []) or fs(a['fog'])}): lichten aan, val op")
     if 50 <= (a["G"] or 0) < 65: hit(1, f"stoten {a['G']:.0f} km/u")
     if a["T"] <= -6: hit(1, f"streng koud ({n(a['T'])}°)")
     if not refreeze and p(a["winter"]) < 0.3 and p(a["frost1"]) >= 0.5:
@@ -299,7 +304,7 @@ def format_work(day, ao, ab, ret, sunrise):
     morning = outfit(ao["T"], p(ao["wet"]) >= 0.3, p(ao["road"]) >= 0.4)
     lines = [f"{HEADS[lvl]} — {DAYS[day.weekday()]} {day.day}/{day.month}",
              ride_line(f"Heen 7u30 (zon op {sunrise})", ao, True),
-             ("Als je toch fietst: " if lvl == 2 else "Aan: ") + show_outfit(morning)]
+             ("Als je toch fietst: " if lvl == 2 else "Aan: ") + show_outfit(morning, p(ao["wet"]) >= 0.3)]
     if ab:
         lines.append(ride_line(f"Terug {ret}", ab, False))
         uit, mee, _ = back_change(morning, outfit(ab["T"], p(ab["wet"]) >= 0.3, p(ab["road"]) >= 0.4),
