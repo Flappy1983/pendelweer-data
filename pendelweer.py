@@ -41,6 +41,7 @@ ORDER = ["ecmwf_ifs025", "ecmwf_aifs025_single", "icon_seamless", "gfs_seamless"
 NAMES = dict(zip(ORDER, ["ECMWF", "ECMWF-AI", "ICON", "GFS", "AROME", "HARMONIE-KNMI", "HARMONIE-DMI",
                          "UKMO", "GEM"]))
 DASH_URL = "https://claude.ai/artifact/K6DQsSvSYcqM3NQpDMMLAD"
+FEEDBACK_TOT = "2026-12-14"                 # tot dan vraagt het bericht elke schooldag of de wolken klopten
 
 
 # ---------- hulpjes ----------
@@ -496,6 +497,7 @@ def run_models(data_dir, datum=None, kmi=None):
         sunrise = hhmm(daily.get(day, {}).get("sunrise")) or sun_times(day)[0]
         lvl, lines, outs = format_work(day, ao, ab, ret, sunrise)
     lines = apply_kmi(lines, lvl, label, kmi)
+    q = None if label else cloud_question(data_dir, day)
     loc = fetched.astimezone(TZ)
     stamp = f"{loc:%H:%M}" if loc.date() == dt.datetime.now(TZ).date() else f"{DAYS[loc.weekday()]} {loc:%H:%M}"
     if age > MAX_AGE_H:
@@ -510,7 +512,7 @@ def run_models(data_dir, datum=None, kmi=None):
     if missing:
         foot += " · ontbreekt: " + ", ".join(missing)
     foot += f" · data van {stamp}"
-    return 0, "\n".join(lines + [foot])
+    return 0, "\n".join(lines + [foot] + ([q] if q else []))
 
 
 # ---------- dashboard: alle dagen in de data, per model en per uur ----------
@@ -551,6 +553,32 @@ def read_profile(data_dir):
                 if z is not None and c is not None:
                     prof.setdefault(t, []).append((round(max(z, 0) / 1000, 2), n(c)))
     return prof
+
+
+def cloud_class(b):
+    """Zelfde klassen als de wolkenkaart op het dashboard."""
+    if b is None:
+        return "geen dikke wolkenlaag"
+    if b < 0.35:
+        return f"laag grijs dek op {n(b * 10) * 100} m"
+    if b < 1:
+        return f"wolken laag, op {n(b * 10) * 100} m"
+    if b < 2:
+        return "wolken op 1 tot 2 km"
+    return "wolken hoog, boven 2 km"
+
+
+def cloud_question(data_dir, day):
+    """Controlevraag: klopt de ICON-wolkenbasis bij vertrek met wat Geert buiten ziet?"""
+    if day.isoformat() > FEEDBACK_TOT:
+        return None
+    prof = read_profile(data_dir)
+    base = dt.datetime(day.year, day.month, day.day)
+    lv = [z for h in GO[1] for z, c in prof.get(base + dt.timedelta(hours=h), []) if c >= 50]
+    if not any(prof.get(base + dt.timedelta(hours=h)) for h in GO[1]):
+        return None
+    return (f"❓ Controle wolken 7u30: {cloud_class(min(lv) if lv else None)}. "
+            "Klopt dat met wat je ziet? Antwoord kort (bv. \"klopt\" of \"was helder\").")
 
 
 def export_dashboard(data_dir, path, first_day, kmi):
