@@ -129,12 +129,14 @@ def dewpoint(T, rh):
 
 # ---------- kledij: Geerts eigen lagensysteem ----------
 
-def outfit(T, rain, wet):
+def outfit(T_raw, rain, wet):
     """Op luchttemperatuur bij vertrek: zijn basis is al afgestemd op 45 km/u.
     Basis 5-10°: t-shirt, thermische bloes, windstopper, shacket, regenjas (windlaag) + winterhandschoenen.
     Onder 5°: 2 thermische bloezen, shacket én dikke softshell, inner + winterhandschoenen, buff + hoofd-windstopper,
     thermische onderbroek (zo gedragen en goed op 10/11 bij ~0° en op 12/11 bij ~4°).
-    Kouder: lagen erbij. Warmer: lagen eraf. Regen: regenjas + regenbroek. Nat wegdek: overtrekschoenen."""
+    Kouder: lagen erbij. Warmer: lagen eraf. Regen: regenjas + regenbroek. Nat wegdek: overtrekschoenen.
+    Beslist op de afgeronde temperatuur, dezelfde die in het bericht staat."""
+    T = n(T_raw)
     if T >= 18:
         romp, handen = ["t-shirt"], []
     elif T >= 14:
@@ -149,7 +151,7 @@ def outfit(T, rain, wet):
         hoofd = ["buff", "hoofd-windstopper"]
         romp[romp.index("thermische bloes")] = "2 thermische bloezen"
         romp.insert(romp.index("regenjas"), "dikke softshell")
-    if T < -2:
+    if T <= -2:
         romp.insert(1, "innerlayer lange mouwen")
         i = romp.index("shacket")
         romp[i:i + 1] = ["shacket grijs", "shacket blauw"]     # vanaf -2°: twee shackets (30/11)
@@ -162,6 +164,10 @@ def outfit(T, rain, wet):
 
 
 CATS = ("romp", "handen", "hoofd", "benen", "voeten")
+LAYERS = ["t-shirt", "innerlayer lange mouwen", "thermische bloes", "2 thermische bloezen", "2e thermische bloes",
+          "windstopper", "shacket", "shacket grijs", "shacket blauw", "dikke softshell", "regenjas",
+          "inner handschoenen", "winterhandschoenen", "buff", "hoofd-windstopper",
+          "thermische onderbroek", "regenbroek", "overtrekschoenen"]          # van binnen naar buiten
 
 
 def show_outfit(o):
@@ -170,17 +176,45 @@ def show_outfit(o):
     return " · ".join(x for x in parts if x)
 
 
-def back_change(morning, back):
-    """Wat mag uit voor de terugrit, en wat moet extra mee. Onderlagen blijven aan."""
+def back_change(morning, back, colder=True):
+    """Wat mag uit voor de terugrit, wat moet extra mee, en wat je dan aanhebt (per categorie).
+    Onderlagen (BASE) blijven aan. De gewone shacket is de grijze. Wie 's ochtends al 2 thermische bloezen
+    draagt, heeft de enkele bloes al aan; is het 's middags kouder, dan gaat de 2e bloes mee."""
+    canon = lambda x: "shacket grijs" if x == "shacket" else x
     worn = [x for c in CATS for x in morning[c]]
-    need = [x for c in CATS for x in back[c]]
-    canon = lambda x: "shacket grijs" if x == "shacket" else x    # de gewone shacket = de grijze
-    worn_c, need_c = [canon(x) for x in worn], [canon(x) for x in need]
-    uit = [x for x in worn if canon(x) not in need_c and x not in BASE]
-    if "winterhandschoenen" in uit and "inner handschoenen" in need and "inner handschoenen" not in worn:
-        uit.remove("winterhandschoenen")            # enkel winterhandschoenen bij: die blijven aan
-    mee = [x for x in need if canon(x) not in worn_c and x not in BASE and x != "inner handschoenen"]
-    return uit, mee
+    worn_c = [canon(x) for x in worn]
+    need_all = [x for c in CATS for x in back[c]]
+    need_c = [canon(x) for x in need_all]
+    glove_keep = ("inner handschoenen" in need_all and "winterhandschoenen" not in need_all
+                  and "winterhandschoenen" in worn and "inner handschoenen" not in worn)   # enkel winterhandschoenen bij
+    uit, mee, terug = [], [], {}
+    for c in CATS:
+        kept = []
+        for x in morning[c]:
+            if x in BASE or canon(x) in need_c or (glove_keep and x == "winterhandschoenen") \
+                    or (x == "2 thermische bloezen" and "thermische bloes" in need_c):
+                kept.append(x)
+            else:
+                uit.append(x)
+        now = []
+        for y in back[c]:
+            if canon(y) in worn_c:
+                now.append(next(x for x in morning[c] if canon(x) == canon(y)))
+            elif y == "thermische bloes" and "2 thermische bloezen" in worn:
+                now.append("2 thermische bloezen")
+            elif y == "2 thermische bloezen" and "thermische bloes" in worn:
+                now += ["thermische bloes", "2e thermische bloes"]
+                mee.append("2e thermische bloes")
+            elif y == "inner handschoenen" and glove_keep:
+                continue
+            elif y in BASE and not colder:
+                continue                                  # warmer: geen extra onderlaag aantrekken
+            else:
+                now.append(y)
+                mee.append(y)
+        terug[c] = sorted(now + [x for x in kept if x not in now],
+                          key=lambda x: LAYERS.index(x) if x in LAYERS else 99)
+    return uit, mee, terug
 
 
 # ---------- samenvoegen en beslissen ----------
@@ -268,7 +302,8 @@ def format_work(day, ao, ab, ret, sunrise):
              ("Als je toch fietst: " if lvl == 2 else "Aan: ") + show_outfit(morning)]
     if ab:
         lines.append(ride_line(f"Terug {ret}", ab, False))
-        uit, mee = back_change(morning, outfit(ab["T"], p(ab["wet"]) >= 0.3, p(ab["road"]) >= 0.4))
+        uit, mee, _ = back_change(morning, outfit(ab["T"], p(ab["wet"]) >= 0.3, p(ab["road"]) >= 0.4),
+                                  n(ab["T"]) < n(ao["T"]))
         if mee:
             lines.append("Mee voor terug: " + ", ".join(mee))
         if uit:
@@ -311,8 +346,8 @@ def apply_kmi(lines, lvl, label, kmi):
         return lines
     hard = ("glad", "sneeuw", "ijzel", "storm", "wind")
     if not label:
-        sev = max(2 if w["kleur"] in ("oranje", "rood") and any(h in (w.get("fenomeen") or "") for h in hard)
-                  else 1 if any(h in (w.get("fenomeen") or "") for h in hard[:3]) else 0 for w in kmi)
+        sev = max(2 if w["kleur"].lower() in ("oranje", "rood") and any(h in (w.get("fenomeen") or "").lower() for h in hard)
+                  else 1 if any(h in (w.get("fenomeen") or "").lower() for h in hard[:3]) else 0 for w in kmi)
         if sev > lvl:
             lines[0] = HEADS[sev] + lines[0][lines[0].index(" — "):]
     lines.insert(1, "KMI: " + "; ".join(f"code {w['kleur']} {w.get('fenomeen') or ''}".strip() for w in kmi))
@@ -429,6 +464,8 @@ def run_models(data_dir, datum=None, kmi=None):
     raw = read_models(data_dir)
     models, dup = dedup(raw, day)
     age = (dt.datetime.now(dt.timezone.utc) - fetched).total_seconds() / 3600 if fetched else None
+    if fetched and not any(t.date() == day for r in raw.values() for t in r):
+        return 3, f"MODELDATA_ONBRUIKBAAR: {day} valt buiten de verwachting in de data"
     if age is None or age > STALE_MAX_H or len(models) < MIN_MODELS:
         why = "geen tijdstempel" if age is None else f"data {age:.0f}u oud"
         return 3, f"MODELDATA_ONBRUIKBAAR: {why}, {len(models)} modellen voor {day}"
@@ -476,9 +513,18 @@ def run_models(data_dir, datum=None, kmi=None):
 def kmi_sev(kmi):
     kmi = [w for w in kmi or [] if isinstance(w, dict) and w.get("kleur")]
     hard = ("glad", "sneeuw", "ijzel", "storm", "wind")
-    sev = max([2 if w["kleur"] in ("oranje", "rood") and any(h in (w.get("fenomeen") or "") for h in hard)
-               else 1 if any(h in (w.get("fenomeen") or "") for h in hard[:3]) else 0 for w in kmi] or [0])
+    sev = max([2 if w["kleur"].lower() in ("oranje", "rood") and any(h in (w.get("fenomeen") or "").lower() for h in hard)
+               else 1 if any(h in (w.get("fenomeen") or "").lower() for h in hard[:3]) else 0 for w in kmi] or [0])
     return sev, "; ".join(f"code {w['kleur']} {w.get('fenomeen') or ''}".strip() for w in kmi)
+
+
+def hour_fog(rec):
+    """Mist in één uur van één model, met dezelfde regel als de rit: zicht < 1 km, anders verzadigd en windstil."""
+    if rec.get("V") is not None:
+        return 1 if rec["V"] < FOG_VIS else 0
+    if rec.get("T") is None or rec.get("Td") is None:
+        return None
+    return 1 if rec["T"] - rec["Td"] <= FOG_SPREAD and (rec.get("W") or 0) <= FOG_WIND else 0
 
 
 def r1(x):
@@ -555,9 +601,7 @@ def export_dashboard(data_dir, path, first_day, kmi):
             outs = set(ao["out"]) | set(ab["out"])
             morning = outfit(ao["T"], p(ao["wet"]) >= 0.3, p(ao["road"]) >= 0.4)
             back = outfit(ab["T"], p(ab["wet"]) >= 0.3, p(ab["road"]) >= 0.4)
-            uit, mee = back_change(morning, back)
-            terug = {c: [x for x in morning[c] if x not in uit] + [x for x in back[c] if x in mee and x not in morning[c]]
-                     for c in CATS}                  # wat je 's middags aanhebt: ochtend - uit + mee
+            uit, mee, terug = back_change(morning, back, n(ab["T"]) < n(ao["T"]))
             why = [f"heen: {w}" for w in wo] + [f"terug: {w}" for w in wb]
             row.update(soort="werk", niveau=lvl,
                        keuze=["Speedpedelec", "Speedpedelec, met voorbehoud", "Auto"][lvl],
@@ -621,7 +665,8 @@ def export_dashboard(data_dir, path, first_day, kmi):
                 if rec and rec.get("T") is not None:
                     out["uren"].append({"datum": day.isoformat(), "uur": hr, "model": NAMES.get(m, m),
                                         "temp": r1(rec["T"]), "neerslag": r1(rec.get("P") or 0),
-                                        "zicht_km": r1(rec["V"] / 1000) if rec.get("V") is not None else None})
+                                        "zicht_km": r1(rec["V"] / 1000) if rec.get("V") is not None else None,
+                                        "mist": hour_fog(rec)})
         for hr in range(24):                                       # wolkendoorsnede: tijd x hoogte
             for z, c in prof.get(base + dt.timedelta(hours=hr), []):
                 out["wolken"].append({"datum": day.isoformat(), "uur": hr, "hoogte_km": z, "bedekking": c})
