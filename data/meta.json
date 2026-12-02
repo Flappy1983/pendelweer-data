@@ -1,8 +1,10 @@
 {
- "fetched_utc": "2026-12-02T14:12:41Z",
+ "fetched_utc": "2026-12-02T16:03:46Z",
  "lat": 50.95,
  "lon": 5.25,
  "models": [
+  "ecmwf_ifs025",
+  "ecmwf_aifs025_single",
   "icon_seamless",
   "gfs_seamless",
   "meteofrance_seamless",
