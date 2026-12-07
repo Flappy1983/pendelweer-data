@@ -253,7 +253,7 @@ def aggregate(res):
 
 
 def verdict(a):
-    """0 = speedpedelec, 1 = met voorbehoud, 2 = auto. Rijm alleen is géén reden voor de auto."""
+    """0 = speedpedelec, 1 = met voorbehoud, 2 = auto (ook bij motregen). Rijm alleen is géén reden voor de auto."""
     lvl, why = 0, []
 
     def hit(level, text):
@@ -265,7 +265,7 @@ def verdict(a):
     if refreeze: hit(2, "natte weg vriest op na nachtregen: zout spoelt weg")
     if (a["G"] or 0) >= 65: hit(2, f"stormstoten {a['G']:.0f} km/u")
     if p(a["heavy"]) >= 0.5 and (a["Pwet"] or 0) >= 1.5: hit(2, f"zware regen ~{a['Pwet']:.1f} mm/u")
-    if p(a["wet"]) >= 0.4: hit(1, f"regen {fs(a['wet'])}")
+    if p(a["wet"]) >= 0.4: hit(2, f"regen {fs(a['wet'])}")  # ook motregen = auto
     if p(a["fog"]) >= 0.5 and a["fog"][0] >= 2:
         hit(1, f"mist {fs(a['fog'])}: nat en slecht zicht, lichten aan")
     elif a["fog"][0] >= 2:
